@@ -1,0 +1,34 @@
+# ── OS / editor ──────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+
+# ── VSCode ────────────────────────────────────────────────────────────────────
+.vscode/
+!.vscode/settings.json
+!.vscode/extensions.json
+
+# ── Python ───────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+.env
+.venv/
+venv/
+
+# ── Node (if ever added) ──────────────────────────────────────────────────────
+node_modules/
+npm-debug.log*
+
+# ── Game logs (runtime output, not source) ───────────────────────────────────
+game/logs/*.json
+game/logs/*.log
+!game/logs/.gitkeep
+
+# ── Built / exported bundles (large generated files) ─────────────────────────
+External_player_files/game_bundle.html
+External_player_files/Game Generation Files/Tower_RPG_v2.html
+External_player_files/Tower_GameV1.html

@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tower Defense</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* ── Character selection overlay ── */
+    #char-select-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.90);
+      display: flex; align-items: center; justify-content: center; z-index: 100;
+    }
+    #char-select-box {
+      background: #1a2a3a; border: 2px solid #2c4a6e; border-radius: 8px;
+      padding: 20px 24px; max-width: 800px; width: 95%; text-align: center;
+    }
+    #char-select-box h2 { color: #f1c40f; font-size: 1.1rem; margin-bottom: 14px; letter-spacing: 2px; }
+    #char-grid { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+    .char-card {
+      background: #0f1e2d; border: 2px solid #2c4a6e; border-radius: 6px;
+      padding: 10px 8px; cursor: pointer; width: 112px;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .char-card:hover:not(.locked) { background: #1e3045; border-color: #3d6b9e; }
+    .char-card.selected           { border-color: #f1c40f; }
+    .char-card.locked             { opacity: 0.38; cursor: not-allowed; }
+    .char-icon      { font-size: 1.9rem; display: block; }
+    .char-name      { font-weight: bold; font-size: 0.82rem; color: #ecf0f1; margin: 4px 0 3px; }
+    .char-bonus-text { font-size: 0.62rem; color: #7f8c8d; line-height: 1.3; }
+    .char-lock-badge { font-size: 0.6rem; color: #555; margin-top: 3px; }
+    .char-new-badge  { font-size: 0.62rem; color: #f1c40f; margin-top: 3px; }
+    #unlock-hint    { color: #444; font-size: 0.67rem; margin-top: 10px; }
+
+    /* ── XP bar ── */
+    #xp-bar-row {
+      display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+      justify-content: center; font-size: 0.72rem;
+      background: #1a2a3a; border: 1px solid #2c4a6e;
+      border-radius: 6px; padding: 4px 14px;
+    }
+    #ui-char-name  { color: #9b59b6; font-weight: bold; }
+    #ui-char-level { color: #ecf0f1; white-space: nowrap; }
+    #xp-bar-outer  { width: 110px; height: 5px; background: #2c3e50; border-radius: 3px; display:inline-block; }
+    #xp-bar-inner  { height: 100%; background: #9b59b6; border-radius: 3px; transition: width 0.4s; width: 0%; }
+    #ui-xp-text    { color: #7f8c8d; white-space: nowrap; }
+
+    /* ── Oracle preview ── */
+    #oracle-preview { font-size: 0.72rem; color: #9b59b6; text-align: center; display: none; }
+
+    body {
+      background: #0d1b2a;
+      color: #ecf0f1;
+      font-family: 'Courier New', monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 12px 8px;
+      min-height: 100vh;
+      gap: 8px;
+    }
+
+    h1 { font-size: 1.25rem; letter-spacing: 4px; text-transform: uppercase; color: #f1c40f; }
+
+    /* ── Difficulty buttons (used in Settings panel) ── */
+    .diff-btn {
+      background: #1a2a3a; border: 1px solid #2c4a6e; border-radius: 4px;
+      color: #bdc3c7; padding: 4px 12px; cursor: pointer;
+      font-family: inherit; font-size: 0.78rem; transition: all 0.15s;
+    }
+    .diff-btn:hover { background: #243a50; }
+    .diff-btn.active { border-color: #f1c40f; color: #f1c40f; background: #1e3045; }
+    #ms-diff-easy.active   { border-color: #27ae60; color: #27ae60; }
+    #ms-diff-normal.active { border-color: #f39c12; color: #f39c12; }
+    #ms-diff-hard.active   { border-color: #e74c3c; color: #e74c3c; }
+
+    /* ── HUD ── */
+    #hud {
+      display: flex; gap: 18px; align-items: center; flex-wrap: wrap;
+      justify-content: center;
+      background: #1a2a3a; border: 1px solid #2c4a6e;
+      border-radius: 6px; padding: 6px 16px; font-size: 0.85rem;
+    }
+    #hud .hud-item { white-space: nowrap; }
+    #hud .hud-item span { color: #f1c40f; font-weight: bold; font-size: 0.95rem; }
+    #ui-lives.danger { color: #e74c3c !important; }
+
+    /* ── Game area: canvas + char panel ── */
+    #game-area { display: flex; align-items: flex-start; gap: 10px; }
+
+    /* ── Canvas ── */
+    #gameCanvas { display: block; border: 2px solid #2c4a6e; border-radius: 4px; cursor: crosshair; }
+    body.move-mode #gameCanvas { cursor: grab; border-color: #f39c12; }
+
+    /* ── Character panel ── */
+    #char-panel {
+      width: 168px; flex-shrink: 0;
+      background: #0f1e2d; border: 1px solid #2c4a6e; border-radius: 6px;
+      padding: 8px 6px; display: flex; flex-direction: column; align-items: center; gap: 5px;
+      font-size: 0.72rem;
+    }
+    #char-panel-header {
+      display: flex; justify-content: space-between; width: 100%; align-items: center;
+      border-bottom: 1px solid #1e3a4f; padding-bottom: 4px;
+    }
+    #cp-name  { color: #9b59b6; font-weight: bold; font-size: 0.8rem; }
+    #cp-level { color: #f1c40f; font-size: 0.72rem; }
+
+    /* Equipment slots grid around silhouette */
+    #equip-area {
+      display: grid;
+      grid-template-columns: 40px 76px 40px;
+      grid-template-rows: 40px 52px 52px 40px;
+      gap: 3px;
+    }
+    #slot-head       { grid-column: 2; grid-row: 1; }
+    #silhouette-wrap { grid-column: 2; grid-row: 2 / 4; background: #1a252f; border: 1px solid #2c4a6e; border-radius: 4px; display: flex; align-items: center; justify-content: center; }
+    #slot-lhand      { grid-column: 1; grid-row: 2 / 4; }
+    #slot-rhand      { grid-column: 3; grid-row: 2 / 4; }
+    #slot-lfoot      { grid-column: 1; grid-row: 4; }
+    #slot-chest      { grid-column: 2; grid-row: 4; }
+    #slot-rfoot      { grid-column: 3; grid-row: 4; }
+
+    .equip-slot {
+      background: #1a2a3a; border: 1px dashed #2c4a6e; border-radius: 4px;
+      display: flex; align-items: center; justify-content: center;
+      flex-direction: column; gap: 1px; position: relative; cursor: default;
+    }
+    .equip-slot.has-item { border-style: solid; border-color: #3d6b9e; cursor: grab; }
+    .equip-slot .slot-label { font-size: 0.5rem; color: #2c4a6e; text-align: center; }
+    .equip-slot .slot-icon  { font-size: 1.1rem; line-height: 1; }
+
+    /* Inventory chest */
+    #inv-header { width: 100%; color: #7f8c8d; font-size: 0.65rem; text-align: center; border-top: 1px solid #1e3a4f; padding-top: 4px; }
+    #inventory-chest { display: grid; grid-template-columns: repeat(4, 36px); gap: 3px; }
+    .inv-slot {
+      width: 36px; height: 36px; background: #1a2a3a; border: 1px dashed #1e3a4f;
+      border-radius: 3px; display: flex; align-items: center; justify-content: center;
+      font-size: 1rem; cursor: default; transition: border-color 0.1s;
+    }
+    .inv-slot.has-item    { border-style: solid; border-color: #2c4a6e; cursor: grab; }
+    .inv-slot.dragover    { border-color: #f1c40f; background: #1e3045; }
+
+    /* Power slots */
+    #pw-header { width: 100%; color: #7f8c8d; font-size: 0.65rem; text-align: center; border-top: 1px solid #1e3a4f; padding-top: 4px; }
+    #power-slots { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+    .power-slot {
+      background: #1a2a3a; border: 1px solid #2c4a6e; border-radius: 4px;
+      padding: 4px 7px; display: flex; align-items: center; gap: 6px;
+      cursor: pointer; transition: background 0.12s, opacity 0.15s; width: 100%;
+    }
+    .power-slot:hover:not(.disabled):not(.locked) { background: #243a50; border-color: #3d6b9e; }
+    .power-slot.disabled { opacity: 0.45; cursor: not-allowed; }
+    .power-slot.locked   { opacity: 0.35; cursor: not-allowed; }
+    .pw-icon { font-size: 1.15rem; flex-shrink: 0; line-height: 1; }
+    .pw-info { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+    .pw-name   { color: #ecf0f1; font-size: 0.67rem; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pw-ready  { color: #2ecc71; font-size: 0.58rem; }
+    .pw-used   { color: #e74c3c; font-size: 0.58rem; }
+    .pw-timer  { color: #f39c12; font-size: 0.58rem; }
+    .pw-hidden { color: #555;    font-size: 0.58rem; }
+    .pw-cd-bar  { height: 3px; background: #1e3a4f; border-radius: 2px; width: 100%; margin-top: 2px; }
+    .pw-cd-fill { height: 100%; background: #3498db; border-radius: 2px; transition: width 0.25s linear; }
+
+    /* Canvas targeting mode */
+    body.targeting-power #gameCanvas { cursor: crosshair; border-color: #8e44ad; }
+
+    /* ── Tower buttons ── */
+    .tower-btn {
+      background: #1a2a3a; border: 2px solid transparent; border-radius: 6px;
+      padding: 6px 10px; cursor: pointer; font-family: inherit; font-size: 0.78rem;
+      color: #ecf0f1; display: flex; flex-direction: column; align-items: center;
+      gap: 2px; transition: background 0.12s, border-color 0.12s;
+      min-width: 78px; position: relative;
+    }
+    .tower-btn:hover  { background: #243a50; }
+    .tower-btn.active { border-color: #f1c40f; background: #1e3045; }
+    .tower-icon {
+      width: 24px; height: 24px; border-radius: 4px;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: bold; font-size: 0.85rem; color: #fff;
+    }
+    .tower-cost  { color: #f1c40f; font-size: 0.72rem; }
+    .tower-desc  { color: #7f8c8d; font-size: 0.65rem; text-align: center; line-height: 1.25; }
+    .tower-key   { position: absolute; top: 2px; left: 4px; font-size: 0.6rem; color: #555; }
+
+    #tower-basic    .tower-icon { background: #3498db; }
+    #tower-sniper   .tower-icon { background: #27ae60; }
+    #tower-slow     .tower-icon { background: #9b59b6; }
+    #tower-splash   .tower-icon { background: #e67e22; }
+    #tower-arc      .tower-icon { background: #00cec9; }
+    #tower-shield   .tower-icon { background: #1abc9c; }
+    #tower-goldmine .tower-icon { background: #d4ac0d; }
+
+
+    /* ── Controls ── */
+    #controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
+
+    button {
+      background: #2c4a6e; color: #ecf0f1; border: 1px solid #3d6b9e;
+      border-radius: 4px; padding: 6px 14px; font-family: inherit;
+      font-size: 0.85rem; cursor: pointer; transition: background 0.12s;
+    }
+    button:hover    { background: #3d6b9e; }
+    button:active   { background: #1a3a5e; }
+    button:disabled { opacity: 0.38; cursor: not-allowed; }
+
+    #btn-wave  { background: #1a6b3e; border-color: #27ae60; min-width: 145px; }
+    #btn-wave:not(:disabled):hover { background: #27ae60; }
+    #btn-pause { min-width: 105px; }
+    #btn-pause.active { background: #7d3c98; border-color: #9b59b6; }
+    #btn-speed { min-width: 70px; }
+    #btn-speed.fast       { background: #7d3c98; border-color: #9b59b6; }
+    #btn-speed.very-fast  { background: #b03a2e; border-color: #e74c3c; }
+    #btn-speed.ultra-fast { background: #7b241c; border-color: #ff6b6b; color: #ff6b6b; font-weight: bold; }
+
+    /* ── Tower info ── */
+    #tower-info {
+      background: #1a2a3a; border: 1px solid #2c4a6e; border-radius: 6px;
+      padding: 7px 14px; font-size: 0.78rem; min-height: 36px;
+      display: flex; align-items: center; width: 100%; max-width: 820px;
+    }
+    #info-empty { color: #7f8c8d; }
+    #info-details {
+      display: none; gap: 12px; align-items: center; flex-wrap: wrap; width: 100%;
+    }
+    #info-name  { font-weight: bold; color: #f1c40f; min-width: 75px; }
+    #info-level { color: #3498db; white-space: nowrap; }
+    #info-stats { color: #bdc3c7; flex: 1; min-width: 180px; font-size: 0.74rem; }
+    #info-kills { color: #2ecc71; white-space: nowrap; }
+    #btn-upgrade {
+      background: #1a6b3e; border-color: #27ae60;
+      padding: 5px 10px; font-size: 0.78rem; white-space: nowrap;
+    }
+    #btn-upgrade:not(:disabled):hover { background: #27ae60; }
+    #btn-upgrade-max {
+      background: #7d5a00; border-color: #f39c12;
+      padding: 5px 10px; font-size: 0.78rem; white-space: nowrap;
+    }
+    #btn-upgrade-max:not(:disabled):hover { background: #f39c12; }
+
+    /* ── Flash message ── */
+    #ui-message { color: #e74c3c; font-size: 0.85rem; min-height: 1.1em; opacity: 0; transition: opacity 0.3s; }
+
+    /* ── Village info panel ── */
+    #village-info {
+      background: #1a2a3a; border: 1px solid #27ae60; border-radius: 6px;
+      padding: 7px 14px; font-size: 0.78rem; display: none;
+      flex-direction: column; gap: 5px; width: 100%; max-width: 820px;
+      position: relative;
+    }
+    #vi-title   { color: #2ecc71; font-weight: bold; }
+    #vi-level   { color: #f1c40f; }
+    #vi-status  { color: #bdc3c7; font-size: 0.72rem; }
+    #vi-stats   { color: #7f8c8d; font-size: 0.68rem; }
+    #vi-btns    { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
+    #vi-close   { position: absolute; top: 5px; right: 8px; background: none; border: none;
+                  color: #7f8c8d; font-size: 1rem; cursor: pointer; line-height: 1; padding: 0; }
+    #vi-close:hover { color: #e74c3c; }
+    #btn-build-path { background: #1a3a20; border-color: #27ae60; font-size: 0.78rem; padding: 4px 10px; }
+    #btn-build-path.active { background: #27ae60; color: #fff; }
+    #btn-village-upgrade { background: #4a1e7a; border-color: #9b59b6; font-size: 0.78rem; padding: 4px 10px; }
+    #btn-village-upgrade:not(:disabled):hover { background: #9b59b6; }
+    #btn-village-equip   { background: #7a3a00; border-color: #e67e22; font-size: 0.78rem; padding: 4px 10px; display: none; }
+    #btn-village-equip:not(:disabled):hover { background: #e67e22; }
+
+    /* ── Build path mode banner ── */
+    #path-mode-banner {
+      display: none; align-items: center; justify-content: space-between;
+      background: #0e2e14; border: 1px solid #27ae60; border-radius: 6px;
+      padding: 6px 14px; font-size: 0.78rem; color: #2ecc71;
+      width: 100%; max-width: 820px;
+    }
+    #path-mode-banner span { flex: 1; }
+    #btn-cancel-path { background: none; border: none; color: #7f8c8d; font-size: 1rem;
+                       cursor: pointer; padding: 0 0 0 10px; line-height: 1; }
+    #btn-cancel-path:hover { color: #e74c3c; }
+
+    /* ── Credits ── */
+    #credits {
+      font-size: 0.62rem; color: #2c4a6e; letter-spacing: 0.5px;
+      padding: 4px 0 2px; text-align: center;
+    }
+    #credits a { color: #3d6b9e; text-decoration: none; }
+    #credits a:hover { color: #5d9ec7; text-decoration: underline; }
+    #credits-model { color: #9b59b6; }
+
+    /* ── Confirm dialog ── */
+    #confirm-dialog {
+      position: fixed; inset: 0; z-index: 300;
+      background: rgba(0,0,0,0.6);
+      display: none; align-items: center; justify-content: center;
+    }
+    #confirm-box {
+      background: #0f1e2d; border: 2px solid #f1c40f; border-radius: 8px;
+      padding: 18px 22px; max-width: 320px; width: 92%; text-align: center;
+      box-shadow: 0 8px 36px rgba(0,0,0,0.75); font-family: 'Courier New', monospace;
+    }
+    #confirm-msg { color: #ecf0f1; font-size: 0.82rem; line-height: 1.55; margin-bottom: 14px; }
+    .conf-title  { display: block; color: #f1c40f; font-weight: bold; font-size: 0.95rem; margin-bottom: 7px; letter-spacing: 1px; }
+    .conf-cost   { color: #2ecc71; font-weight: bold; font-size: 1rem; }
+    .conf-lvl    { color: #3498db; }
+    .conf-warn   { color: #e67e22; font-size: 0.75rem; }
+    #confirm-btns { display: flex; gap: 10px; justify-content: center; }
+    #confirm-ok     { background: #1a6b3e; border-color: #27ae60; min-width: 90px; }
+    #confirm-ok:not(:disabled):hover { background: #27ae60; }
+    #confirm-cancel { background: #5d1a1a; border-color: #e74c3c; min-width: 90px; }
+    #confirm-cancel:not(:disabled):hover { background: #c0392b; }
+
+    /* ── Tooltip ── */
+    #tooltip {
+      position: fixed; z-index: 500; display: none;
+      background: #1a2a3a; border: 1px solid #2c4a6e; border-radius: 6px;
+      padding: 8px 10px; font-family: 'Courier New', monospace;
+      font-size: 0.72rem; color: #ecf0f1;
+      max-width: 210px; pointer-events: auto;
+      box-shadow: 0 4px 18px rgba(0,0,0,0.65);
+    }
+    .tt-title   { font-weight: bold; color: #f1c40f; margin-bottom: 3px; }
+    .tt-level   { color: #9b59b6; font-size: 0.62rem; margin-left: 5px; vertical-align: middle; }
+    .tt-type    { color: #7f8c8d; font-size: 0.60rem; margin-bottom: 4px; }
+    .tt-desc    { color: #bdc3c7; line-height: 1.38; margin-bottom: 4px; }
+    .tt-mult    { color: #2ecc71; font-size: 0.65rem; margin-bottom: 4px; }
+    .tt-upgrade { margin-top: 5px; }
+    .tt-btn {
+      background: #7d3c98; border: 1px solid #9b59b6; border-radius: 4px;
+      color: #ecf0f1; font-family: 'Courier New', monospace;
+      font-size: 0.63rem; padding: 3px 8px; cursor: pointer;
+      transition: background 0.12s; width: 100%;
+    }
+    .tt-btn:hover    { background: #9b59b6; }
+    .tt-maxlevel     { color: #2ecc71; font-size: 0.63rem; margin-top: 4px; }
+    .tt-set          { color: #3498db; font-size: 0.63rem; margin-top: 3px; }
+    .pw-lvl          { color: #9b59b6; font-size: 0.55rem; vertical-align: middle; margin-left: 3px; }
+
+    /* ── Profile bar (in char-select overlay) ── */
+    #profile-bar {
+      display: flex; align-items: center; gap: 8px; justify-content: center;
+      flex-wrap: wrap; margin-bottom: 10px; padding-bottom: 10px;
+      border-bottom: 1px solid #2c4a6e;
+    }
+    #profile-bar .pb-label { color: #7f8c8d; font-size: 0.78rem; }
+    #profile-select {
+      background: #1a2a3a; border: 1px solid #2c4a6e; border-radius: 4px;
+      color: #ecf0f1; font-family: 'Courier New', monospace; font-size: 0.78rem;
+      padding: 3px 6px; cursor: pointer; max-width: 120px;
+    }
+    .pb-btn {
+      background: #1a2a3a; border: 1px solid #2c4a6e; border-radius: 4px;
+      color: #ecf0f1; font-family: 'Courier New', monospace;
+      font-size: 0.78rem; padding: 3px 8px; cursor: pointer;
+    }
+    .pb-btn:hover { background: #243a50; }
+    .pb-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .pb-btn-del       { border-color: #5d1a1a; }
+    .pb-btn-del:hover { background: #5d1a1a; }
+    #profile-lvl { color: #9b59b6; font-size: 0.70rem; white-space: nowrap; }
+
+    /* ── New-profile overlay ── */
+    #profile-name-overlay {
+      position: fixed; inset: 0; z-index: 200;
+      background: rgba(0,0,0,0.65);
+      display: none; align-items: center; justify-content: center;
+    }
+    #profile-name-box {
+      background: #0f1e2d; border: 2px solid #2c4a6e; border-radius: 8px;
+      padding: 18px 22px; max-width: 260px; width: 92%; text-align: center;
+      font-family: 'Courier New', monospace;
+    }
+    .pn-title { color: #f1c40f; font-weight: bold; font-size: 0.92rem; margin-bottom: 10px; }
+    #profile-name-input {
+      width: 100%; background: #1a2a3a; border: 1px solid #3d6b9e; border-radius: 4px;
+      color: #ecf0f1; font-family: 'Courier New', monospace; font-size: 0.85rem;
+      padding: 5px 8px; margin-bottom: 10px; text-align: center; display: block;
+    }
+    #profile-name-input:focus { outline: none; border-color: #f1c40f; }
+    .pn-btns { display: flex; gap: 8px; justify-content: center; }
+    .pn-ok  { background: #1a6b3e; border-color: #27ae60; min-width: 80px; }
+    .pn-ok:not(:disabled):hover { background: #27ae60; }
+    .pn-cancel { background: #5d1a1a; border-color: #e74c3c; min-width: 80px; }
+    .pn-cancel:not(:disabled):hover { background: #c0392b; }
+
+    /* ── Set bonus banner ── */
+    #equip-set-bonus {
+      display: none; width: 100%;
+      background: #0d2b0d; border: 1px solid #27ae60; border-radius: 4px;
+      padding: 3px 6px; font-size: 0.57rem; color: #2ecc71;
+      text-align: center; line-height: 1.3;
+    }
+
+    /* ── Legend ── */
+    #legend {
+      display: flex; gap: 14px; flex-wrap: wrap; justify-content: center;
+      font-size: 0.68rem; color: #7f8c8d; padding-bottom: 6px;
+    }
+    .leg { display: flex; align-items: center; gap: 4px; }
+    .leg-sq  { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+    .leg-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+    /* ── Main menu overlay ── */
+    #main-menu-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.93);
+      display: flex; align-items: center; justify-content: center; z-index: 150;
+    }
+    #main-menu-box {
+      background: #1a2a3a; border: 2px solid #2c4a6e; border-radius: 10px;
+      padding: 28px 32px; max-width: 560px; width: 96%; text-align: center;
+      font-family: 'Courier New', monospace;
+    }
+    #main-menu-box h1 { font-size: 1.6rem; letter-spacing: 6px; color: #f1c40f; margin-bottom: 4px; }
+    #menu-subtitle    { font-size: 0.72rem; color: #3d6b9e; letter-spacing: 2px; margin-bottom: 20px; }
+    #menu-profile-label { font-size: 0.72rem; color: #9b59b6; margin-bottom: 16px; }
+    #menu-btns { display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; }
+    .menu-btn {
+      background: #0f1e2d; border: 2px solid #2c4a6e; border-radius: 6px;
+      color: #ecf0f1; font-family: 'Courier New', monospace; font-size: 0.9rem;
+      padding: 10px 24px; cursor: pointer; letter-spacing: 1px;
+      transition: background 0.15s, border-color 0.15s; width: 100%;
+    }
+    .menu-btn:hover { background: #1e3045; border-color: #3d6b9e; }
+    .menu-btn-primary { border-color: #27ae60; color: #2ecc71; }
+    .menu-btn-primary:hover { background: #0d2b18; border-color: #2ecc71; }
+    .menu-btn-tutorial { border-color: #9b59b6; color: #c39bd3; }
+    .menu-btn-tutorial:hover { background: #1a0f2e; border-color: #c39bd3; }
+    .menu-btn-small { font-size: 0.76rem; padding: 7px 16px; border-color: #1e3a4f; color: #7f8c8d; }
+    .menu-btn-small:hover { color: #bdc3c7; }
+    #menu-save-section { border-top: 1px solid #2c4a6e; padding-top: 14px; text-align: left; }
+    #menu-save-section h3 { font-size: 0.8rem; color: #f1c40f; margin-bottom: 10px; letter-spacing: 1px; }
+    #menu-save-list { display: flex; flex-direction: column; gap: 6px; max-height: 180px; overflow-y: auto; }
+    .menu-save-entry {
+      display: flex; align-items: center; gap: 8px; background: #0f1e2d;
+      border: 1px solid #2c4a6e; border-radius: 5px; padding: 5px 10px;
+      font-size: 0.72rem; flex-wrap: wrap;
+    }
+    .ms-label { color: #f1c40f; font-weight: bold; min-width: 48px; }
+    .ms-char  { font-size: 1rem; }
+    .ms-info  { color: #bdc3c7; flex: 1; }
+    .ms-date  { color: #7f8c8d; font-size: 0.62rem; }
+    .ms-load-btn {
+      background: #1a6b3e; border: 1px solid #27ae60; border-radius: 3px;
+      color: #ecf0f1; font-family: 'Courier New', monospace;
+      font-size: 0.68rem; padding: 2px 8px; cursor: pointer;
+    }
+    .ms-load-btn:hover { background: #27ae60; }
+    .menu-no-saves { color: #555; font-size: 0.72rem; text-align: center; padding: 10px 0; }
+
+    /* ── Save panel (in-game) ── */
+    #save-panel {
+      position: fixed; inset: 0; z-index: 200;
+      background: rgba(0,0,0,0.75);
+      display: none; align-items: center; justify-content: center;
+    }
+    #save-panel-box {
+      background: #1a2a3a; border: 2px solid #2c4a6e; border-radius: 8px;
+      padding: 18px 22px; max-width: 400px; width: 94%; font-family: 'Courier New', monospace;
+    }
+    #save-panel-box h3 { color: #f1c40f; font-size: 0.9rem; letter-spacing: 1px; margin-bottom: 12px; }
+    #save-panel-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+    .sp-entry {
+      display: flex; align-items: center; gap: 8px;
+      background: #0f1e2d; border: 1px solid #2c4a6e; border-radius: 4px;
+      padding: 5px 9px; font-size: 0.72rem;
+    }
+    .sp-label { color: #f1c40f; font-weight: bold; min-width: 46px; }
+    .sp-info  { color: #bdc3c7; flex: 1; font-size: 0.68rem; }
+    .sp-auto-tag { color: #555; font-size: 0.62rem; font-style: italic; min-width: 28px; }
+    .sp-save-btn {
+      background: #1a6b3e; border: 1px solid #27ae60; border-radius: 3px;
+      color: #ecf0f1; font-family: 'Courier New', monospace;
+      font-size: 0.65rem; padding: 2px 7px; cursor: pointer;
+    }
+    .sp-save-btn:hover { background: #27ae60; }
+    .sp-load-btn {
+      background: #1a3a6e; border: 1px solid #3d6b9e; border-radius: 3px;
+      color: #ecf0f1; font-family: 'Courier New', monospace;
+      font-size: 0.65rem; padding: 2px 7px; cursor: pointer;
+    }
+    .sp-load-btn:hover { background: #3d6b9e; }
+    #save-panel-close {
+      background: #5d1a1a; border: 1px solid #e74c3c; border-radius: 4px;
+      color: #ecf0f1; font-family: 'Courier New', monospace;
+      font-size: 0.78rem; padding: 5px 14px; cursor: pointer; width: 100%;
+    }
+    #save-panel-close:hover { background: #c0392b; }
+
+    /* ── Shortcuts popup ── */
+    #shortcuts-popup {
+      position: fixed; inset: 0; z-index: 200;
+      background: rgba(0,0,0,0.7);
+      display: none; align-items: center; justify-content: center;
+    }
+    #shortcuts-box {
+      background: #1a2a3a; border: 2px solid #2c4a6e; border-radius: 8px;
+      padding: 18px 24px; max-width: 420px; width: 94%; font-family: 'Courier New', monospace;
+    }
+    #shortcuts-box h3 { color: #f1c40f; font-size: 0.9rem; letter-spacing: 1px; margin-bottom: 12px; }
+    .shortcut-table { width: 100%; border-collapse: collapse; font-size: 0.72rem; }
+    .shortcut-table td { padding: 3px 6px; color: #bdc3c7; }
+    .shortcut-table td:first-child { color: #f1c40f; font-weight: bold; white-space: nowrap; min-width: 90px; }
+    .shortcut-table tr:nth-child(even) td { background: rgba(44,74,110,0.15); }
+    .shortcut-section td { color: #3d6b9e; font-size: 0.62rem; padding-top: 8px; }
+    #shortcuts-close {
+      margin-top: 12px; background: #2c4a6e; border: 1px solid #3d6b9e; border-radius: 4px;
+      color: #ecf0f1; font-family: 'Courier New', monospace;
+      font-size: 0.78rem; padding: 5px 14px; cursor: pointer; width: 100%;
+    }
+    #shortcuts-close:hover { background: #3d6b9e; }
+
+    /* ── Build sidebar (left of canvas) ── */
+    #build-sidebar {
+      width: 78px; flex-shrink: 0; align-self: flex-start;
+      display: flex; flex-direction: column; gap: 3px;
+    }
+    #build-sidebar .tower-btn {
+      width: 76px; min-width: 76px; padding: 5px 3px;
+    }
+    #build-sidebar .tower-desc { display: none; }
+    #build-sidebar .tower-cost { font-size: 0.60rem; }
+    #build-sidebar .tower-icon { width: 22px; height: 22px; font-size: 0.88rem; }
+    .sidebar-divider {
+      width: 100%; height: 1px; background: #2c4a6e; margin: 2px 0;
+    }
+    #sidebar-traps {
+      display: flex; gap: 3px; justify-content: center; flex-wrap: wrap;
+    }
+    .sidebar-trap-btn {
+      background: #1a2a3a; border: 2px solid transparent; border-radius: 5px;
+      padding: 5px 0; cursor: pointer; font-size: 1.05rem; line-height: 1;
+      width: 23px; display: flex; align-items: center; justify-content: center;
+      transition: background 0.12s, border-color 0.12s;
+      position: relative;
+    }
+    .sidebar-trap-btn:hover { background: #243a50; }
+    .sidebar-trap-btn.active { background: #1e3045; }
+    #sidebar-trap-spike.active { border-color: #c0392b; }
+    #sidebar-trap-web.active   { border-color: #2471a3; }
+    #sidebar-trap-bomb.active  { border-color: #e67e22; }
+
+    /* ── Toggle buttons (on/off) for Display settings ── */
+    .toggle-btn {
+      background: #0d2b0d; border: 1px solid #27ae60; border-radius: 4px;
+      color: #2ecc71; font-family: 'Courier New', monospace;
+      font-size: 0.72rem; padding: 4px 10px; cursor: pointer;
+      transition: all 0.15s; white-space: nowrap;
+    }
+    .toggle-btn.toggle-off {
+      background: #2b0d0d; border-color: #e74c3c; color: #e74c3c;
+    }
+    .toggle-btn:hover { opacity: 0.82; }
+
+    /* ── Settings sections ── */
+    .settings-section { margin-bottom: 12px; }
+    .settings-section-title { font-size: 0.72rem; color: #7f8c8d; margin-bottom: 6px; letter-spacing: 1px; }
+    .settings-toggles { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    /* ── Tips block ── */
+    #tips-block {
+      font-size: 0.65rem; color: #555; text-align: center;
+      padding: 4px 0 2px; letter-spacing: 0.3px;
+    }
+
+    /* ── Credits popup ── */
+    #credits-popup {
+      position: fixed; inset: 0; z-index: 210;
+      background: rgba(0,0,0,0.75);
+      display: none; align-items: center; justify-content: center;
+    }
+    #credits-popup-box {
+      background: #1a2a3a; border: 2px solid #2c4a6e; border-radius: 8px;
+      padding: 22px 28px; max-width: 400px; width: 94%; font-family: 'Courier New', monospace;
+      text-align: center;
+    }
+    #credits-popup-box h3 { color: #f1c40f; font-size: 0.9rem; letter-spacing: 2px; margin-bottom: 16px; }
+    .credits-vibe { color: #ecf0f1; font-size: 0.85rem; line-height: 1.7; margin-bottom: 14px; }
+    .credits-vibe strong { color: #f1c40f; }
+    .credits-vibe em { color: #9b59b6; font-style: normal; }
+    .credits-stack { color: #7f8c8d; font-size: 0.70rem; margin-bottom: 16px; line-height: 1.6; }
+    .credits-stack a { color: #3d6b9e; text-decoration: none; }
+    .credits-stack a:hover { color: #5d9ec7; }
+    #credits-popup-close {
+      background: #2c4a6e; border: 1px solid #3d6b9e; border-radius: 4px;
+      color: #ecf0f1; font-family: 'Courier New', monospace;
+      font-size: 0.78rem; padding: 5px 18px; cursor: pointer; width: 100%;
+    }
+    #credits-popup-close:hover { background: #3d6b9e; }
+  </style>
+</head>
+<body>
+
+  <!-- Main menu overlay (shown at startup) -->
+  <div id="main-menu-overlay">
+    <div id="main-menu-box">
+      <h1>TOWER DEFENSE</h1>
+      <div id="menu-subtitle">TOWER RPG · VANILLA JS</div>
+      <div id="menu-profile-label"></div>
+      <div id="menu-btns">
+        <button class="menu-btn menu-btn-primary" onclick="menuNewGame()">▶ New Game</button>
+        <button class="menu-btn menu-btn-tutorial" onclick="menuTutorial()">📖 Tutorial Mode</button>
+        <button class="menu-btn" id="menu-continue-btn" onclick="hideMainMenu()" style="display:none;border-color:#f39c12;color:#f39c12">↩ Continue Game</button>
+      </div>
+      <div id="menu-save-section">
+        <h3>📂 Continue a saved game</h3>
+        <div id="menu-save-list"></div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;justify-content:center">
+        <button class="menu-btn menu-btn-small" onclick="_toggleMenuShortcuts()">⌨ Shortcuts</button>
+        <button class="menu-btn menu-btn-small" onclick="_toggleMenuSettings()">⚙ Settings</button>
+        <button class="menu-btn menu-btn-small" onclick="showCreditsPopup()">★ Credits</button>
+      </div>
+      <!-- Settings subsection (hidden by default) -->
+      <div id="menu-settings" style="display:none;margin-top:14px;border-top:1px solid #2c4a6e;padding-top:12px;text-align:left">
+        <div class="settings-section">
+          <div class="settings-section-title">⚔ Game Difficulty</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="diff-btn active" id="ms-diff-easy"   onclick="setDifficulty('easy')">Easy</button>
+            <button class="diff-btn"        id="ms-diff-normal" onclick="setDifficulty('normal')">Normal</button>
+            <button class="diff-btn"        id="ms-diff-hard"   onclick="setDifficulty('hard')">Hard</button>
+          </div>
+        </div>
+        <div class="settings-section">
+          <div class="settings-section-title">🖥 Display</div>
+          <div class="settings-toggles">
+            <button id="pref-tips"      class="toggle-btn" onclick="toggleDisplayPref('showTips')">Tips: ON</button>
+            <button id="pref-xpbar"     class="toggle-btn" onclick="toggleDisplayPref('showXpBar')">XP Bar: ON</button>
+            <button id="pref-difflabel" class="toggle-btn" onclick="toggleDisplayPref('showDiffLabel')">Diff. Label: ON</button>
+            <button id="pref-legend"    class="toggle-btn" onclick="toggleDisplayPref('showLegend')">Legend: ON</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Save / Load panel (in-game overlay) -->
+  <div id="save-panel">
+    <div id="save-panel-box">
+      <h3>💾 Save / Load Game</h3>
+      <div id="save-panel-list"></div>
+      <button id="save-panel-close" onclick="closeSavePanel()">✕ Close</button>
+    </div>
+  </div>
+
+  <!-- Keyboard shortcuts popup -->
+  <div id="shortcuts-popup">
+    <div id="shortcuts-box">
+      <h3>⌨ Keyboard Shortcuts</h3>
+      <table class="shortcut-table">
+        <tr class="shortcut-section"><td colspan="2">— Towers —</td></tr>
+        <tr><td>1 – 7</td><td>Select tower type</td></tr>
+        <tr><td>Tab</td><td>Cycle through placed towers</td></tr>
+        <tr><td>R</td><td>Repair all destroyed towers</td></tr>
+        <tr><td>U</td><td>Upgrade all towers (+1 level)</td></tr>
+        <tr><td>T</td><td>Max-upgrade selected tower</td></tr>
+        <tr><td>Del</td><td>Sell selected tower</td></tr>
+        <tr class="shortcut-section"><td colspan="2">— Powers —</td></tr>
+        <tr><td>Shift+1</td><td>Activate cooldown power</td></tr>
+        <tr><td>Shift+2</td><td>Activate wave power</td></tr>
+        <tr><td>Shift+3</td><td>Activate ultimate</td></tr>
+        <tr class="shortcut-section"><td colspan="2">— Game —</td></tr>
+        <tr><td>Space / P</td><td>Pause / Unpause</td></tr>
+        <tr><td>F</td><td>Toggle speed (×1 / ×2 / ×4)</td></tr>
+        <tr><td>V</td><td>Select / deselect village</td></tr>
+        <tr><td>Esc</td><td>Cancel move / power / revive</td></tr>
+      </table>
+      <button id="shortcuts-close" onclick="_closeShortcuts()">✕ Close</button>
+    </div>
+  </div>
+
+  <!-- Credits popup -->
+  <div id="credits-popup">
+    <div id="credits-popup-box">
+      <h3>★ CREDITS</h3>
+      <div class="credits-vibe">
+        Vibe Coded with <strong>fun</strong> and <strong>love</strong><br>
+        by <strong>Piotr Kroczak</strong><br>
+        on <em>Claude Sonnet 4.6</em> · VS Code
+      </div>
+      <div class="credits-stack">
+        Vanilla JS · HTML5 Canvas · No dependencies<br>
+        <a href="https://github.com/piotrkroczak-ai" target="_blank" rel="noopener">github.com/piotrkroczak-ai</a>
+      </div>
+      <button id="credits-popup-close" onclick="hideCreditsPopup()">✕ Close</button>
+    </div>
+  </div>
+
+  <!-- Character selection overlay (shown before each game) -->
+  <div id="char-select-overlay">
+    <div id="char-select-box">
+      <div id="profile-bar">
+        <span class="pb-label">👤</span>
+        <select id="profile-select" onchange="onProfileSelectChange(this.value)"></select>
+        <button class="pb-btn" onclick="showNewProfileDialog()" title="New profile">+ New</button>
+        <button class="pb-btn pb-btn-del" id="btn-del-profile" onclick="deleteActiveProfileUI()" title="Delete profile">🗑</button>
+        <span id="profile-lvl"></span>
+      </div>
+      <h2>Choose Your Character</h2>
+      <div id="char-grid"></div>
+      <p id="unlock-hint">🔒 Unlockable characters: rare chance at profile levels 50, 60 … 100 (earned by playing)</p>
+    </div>
+  </div>
+
+  <h1>Tower Defense</h1>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="hud-item">Gold: <span id="ui-gold">150</span></div>
+    <div class="hud-item">Score: <span id="ui-score">0</span></div>
+    <div class="hud-item">Lives: <span id="ui-lives">20</span></div>
+    <div class="hud-item">Wave: <span id="ui-wave">0</span></div>
+    <div class="hud-item">Bonus: <span id="ui-mult">×1.0</span></div>
+    <div class="hud-item">Mines: <span id="ui-mines">0/5</span></div>
+    <div class="hud-item" id="hud-diff-item">Diff: <span id="ui-diff">Easy</span></div>
+  </div>
+
+  <!-- XP bar -->
+  <div id="xp-bar-row">
+    <span id="ui-char-name">Warrior</span>
+    <span id="ui-char-level">Lvl 1</span>
+    <div id="xp-bar-outer"><div id="xp-bar-inner"></div></div>
+    <span id="ui-xp-text">0 / 100 XP</span>
+  </div>
+
+  <!-- Game area: build sidebar + canvas + character panel -->
+  <div id="game-area">
+    <div id="build-sidebar">
+      <button class="tower-btn active" id="tower-basic"    data-base-cost="50"  onclick="selectTowerType('basic')"    onmouseenter="showTooltip(this,_towerTooltipHTML('basic'))"    onmouseleave="hideTooltip()">
+        <span class="tower-key">1</span><span class="tower-icon" style="background:#3498db">⚔️</span>
+        <span class="tower-cost">50g</span><span class="tower-desc">Basic</span>
+      </button>
+      <button class="tower-btn" id="tower-sniper"   data-base-cost="80"  onclick="selectTowerType('sniper')"   onmouseenter="showTooltip(this,_towerTooltipHTML('sniper'))"   onmouseleave="hideTooltip()">
+        <span class="tower-key">2</span><span class="tower-icon" style="background:#27ae60">🎯</span>
+        <span class="tower-cost">80g</span><span class="tower-desc">Sniper</span>
+      </button>
+      <button class="tower-btn" id="tower-slow"     data-base-cost="70"  onclick="selectTowerType('slow')"     onmouseenter="showTooltip(this,_towerTooltipHTML('slow'))"     onmouseleave="hideTooltip()">
+        <span class="tower-key">3</span><span class="tower-icon" style="background:#9b59b6">⏳</span>
+        <span class="tower-cost">70g</span><span class="tower-desc">Slow</span>
+      </button>
+      <button class="tower-btn" id="tower-splash"   data-base-cost="150" onclick="selectTowerType('splash')"   onmouseenter="showTooltip(this,_towerTooltipHTML('splash'))"   onmouseleave="hideTooltip()">
+        <span class="tower-key">4</span><span class="tower-icon" style="background:#e67e22">💥</span>
+        <span class="tower-cost">150g</span><span class="tower-desc">Splash</span>
+      </button>
+      <button class="tower-btn" id="tower-arc"      data-base-cost="110" onclick="selectTowerType('arc')"      onmouseenter="showTooltip(this,_towerTooltipHTML('arc'))"      onmouseleave="hideTooltip()">
+        <span class="tower-key">5</span><span class="tower-icon" style="background:#00cec9">⚡</span>
+        <span class="tower-cost">110g</span><span class="tower-desc">Arc</span>
+      </button>
+      <button class="tower-btn" id="tower-shield"   data-base-cost="100" onclick="selectTowerType('shield')"   onmouseenter="showTooltip(this,_towerTooltipHTML('shield'))"   onmouseleave="hideTooltip()">
+        <span class="tower-key">6</span><span class="tower-icon" style="background:#1abc9c">🛡️</span>
+        <span class="tower-cost">100g</span><span class="tower-desc">Shield</span>
+      </button>
+      <button class="tower-btn" id="tower-goldmine" data-base-cost="200" onclick="selectTowerType('goldmine')" onmouseenter="showTooltip(this,_towerTooltipHTML('goldmine'))" onmouseleave="hideTooltip()">
+        <span class="tower-key">7</span><span class="tower-icon" style="background:#d4ac0d">⛏️</span>
+        <span class="tower-cost">200g</span><span class="tower-desc">Mine</span>
+      </button>
+      <div class="sidebar-divider"></div>
+      <div id="sidebar-traps">
+        <button class="sidebar-trap-btn" id="sidebar-trap-spike" onclick="selectTrapType('spike')" onmouseenter="showTooltip(this,_trapTooltipHTML('spike'))" onmouseleave="hideTooltip()">⚔</button>
+        <button class="sidebar-trap-btn" id="sidebar-trap-web"   onclick="selectTrapType('web')"   onmouseenter="showTooltip(this,_trapTooltipHTML('web'))"   onmouseleave="hideTooltip()">🕸</button>
+        <button class="sidebar-trap-btn" id="sidebar-trap-bomb"  onclick="selectTrapType('bomb')"  onmouseenter="showTooltip(this,_trapTooltipHTML('bomb'))"  onmouseleave="hideTooltip()">💣</button>
+      </div>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="char-panel">
+      <div id="char-panel-header">
+        <span id="cp-name">Warrior</span>
+        <span id="cp-level">Lvl 1</span>
+      </div>
+
+      <div id="equip-area">
+        <div class="equip-slot" id="slot-head"  data-slot="head"></div>
+        <div id="silhouette-wrap">
+          <canvas id="char-silhouette" width="74" height="105"></canvas>
+        </div>
+        <div class="equip-slot" id="slot-lhand" data-slot="lhand"></div>
+        <div class="equip-slot" id="slot-rhand" data-slot="rhand"></div>
+        <div class="equip-slot" id="slot-lfoot" data-slot="lfoot"></div>
+        <div class="equip-slot" id="slot-chest" data-slot="chest"></div>
+        <div class="equip-slot" id="slot-rfoot" data-slot="rfoot"></div>
+      </div>
+
+      <div id="inv-header">Inventory</div>
+      <div id="inventory-chest"></div>
+      <div id="equip-set-bonus"></div>
+
+      <div id="pw-header">Powers</div>
+      <div id="power-slots">
+        <div class="power-slot locked" id="pw-cooldown" onclick="activateCooldownPower()" title="30s cooldown"></div>
+        <div class="power-slot locked" id="pw-wave"     onclick="activateWavePower()"    title="Once per wave"></div>
+        <div class="power-slot locked" id="pw-ultimate" onclick="activateUltimate()"     title="Unlocks at wave 100 · 1× per 10 waves"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Oracle wave preview -->
+  <div id="oracle-preview"></div>
+
+  <!-- Controls -->
+  <div id="controls">
+    <button id="btn-wave"  onclick="onClickWave()">▶ Start wave</button>
+    <button id="btn-pause" onclick="togglePause()">⏸ Pause</button>
+    <button id="btn-speed" onclick="toggleSpeed()">⚡ ×1</button>
+    <button id="btn-repair-all"  onclick="repairAllTowers()">🔧 Repair All</button>
+    <button id="btn-upgrade-all" onclick="upgradeAllTowers()">▲ Upgrade All</button>
+    <button id="btn-save" onclick="openSavePanel()">💾 Save</button>
+    <button onclick="showMainMenu()">☰ Menu</button>
+    <button onclick="showCharacterSelect()">↺ Restart</button>
+  </div>
+
+  <!-- Selected tower info / repair / upgrade -->
+  <div id="tower-info">
+    <span id="info-empty">Click a tower to see its stats · repair or upgrade (levels 1→5)</span>
+    <div id="info-details">
+      <span id="info-name"></span>
+      <span id="info-level"></span>
+      <span id="info-stats"></span>
+      <span id="info-kills"></span>
+      <button id="btn-upgrade"     onclick="upgradeSelectedTower()"></button>
+      <button id="btn-upgrade-max" onclick="upgradeMaxSelectedTower()" style="display:none"></button>
+      <button id="btn-sell"        onclick="sellSelectedTower()"></button>
+      <button id="btn-move"        onclick="moveSelectedTower()"></button>
+    </div>
+  </div>
+
+  <!-- Village info panel (shown when village is selected) -->
+  <div id="village-info">
+    <button id="vi-close" onclick="deselectVillage()" title="Close">✕</button>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <span id="vi-title">🏘 Village</span>
+      <span id="vi-level">Not upgraded</span>
+      <span id="vi-status"></span>
+    </div>
+    <span id="vi-stats"></span>
+    <div id="vi-btns">
+      <button id="btn-build-path"       onclick="toggleBuildPath()">🛤 Build Dirt Path (400g/block)</button>
+      <button id="btn-village-upgrade"  onclick="villageUpgrade()" disabled>▲ Upgrade</button>
+      <button id="btn-village-equip"    onclick="villageEquip()">🎒 Buy Equipment</button>
+    </div>
+  </div>
+
+  <div id="path-mode-banner">
+    <span>🛤 Building dirt path — click cells to lay blocks (400g each). Click the village or ✕ to cancel.</span>
+    <button id="btn-cancel-path" onclick="cancelBuildPath()" title="Cancel">✕</button>
+  </div>
+
+  <!-- Flash message -->
+  <div id="ui-message"></div>
+
+  <!-- Legend -->
+  <div id="legend">
+    <div class="leg"><span class="leg-sq" style="background:#3498db"></span>Basic</div>
+    <div class="leg"><span class="leg-sq" style="background:#27ae60"></span>Sniper</div>
+    <div class="leg"><span class="leg-sq" style="background:#9b59b6"></span>Slow</div>
+    <div class="leg"><span class="leg-sq" style="background:#e67e22"></span>Splash</div>
+    <div class="leg"><span class="leg-sq" style="background:#00cec9"></span>Arc É</div>
+    <div class="leg"><span class="leg-sq" style="background:#1abc9c"></span>Shield Ω</div>
+    <div class="leg"><span class="leg-sq" style="background:#d4ac0d"></span>Mine G</div>
+    <div class="leg"><span class="leg-dot" style="background:#e74c3c"></span>Basic</div>
+    <div class="leg"><span class="leg-dot" style="background:#f39c12"></span>Fast</div>
+    <div class="leg"><span class="leg-dot" style="background:#8e44ad"></span>Tank</div>
+    <div class="leg"><span class="leg-dot" style="background:#1a252f;border:2px solid #e74c3c"></span>Boss</div>
+    <div class="leg" style="color:#444">Space/P=pause · F=speed · 1–7=tower · R=repair · U=upgrade · T=max · Del=sell · Tab=cycle · V=village · Shift+1/2/3=power</div>
+  </div>
+
+  <!-- Tips block (toggleable via Display settings) -->
+  <div id="tips-block">
+    Click a tower · R=repair · U=upgrade · T=max · Del=sell · Tab=cycle · V=village · Shift+1/2/3=power
+  </div>
+
+  <!-- Credits -->
+  <div id="credits">
+    Made by <a href="https://github.com/piotrkroczak-ai" target="_blank" rel="noopener">Piotr Kroczak</a>
+    · Built with <span id="credits-model">Claude Sonnet 4.6</span> on VS Code
+  </div>
+
+  <!-- New-profile dialog -->
+  <div id="profile-name-overlay">
+    <div id="profile-name-box">
+      <div class="pn-title">New Profile</div>
+      <input type="text" id="profile-name-input" maxlength="16" placeholder="Profile name…"
+             onkeydown="if(event.key==='Enter') _confirmNewProfile(); if(event.key==='Escape') _cancelNewProfile();" />
+      <div class="pn-btns">
+        <button class="pn-ok"     onclick="_confirmNewProfile()">✓ Create</button>
+        <button class="pn-cancel" onclick="_cancelNewProfile()">✗ Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Styled confirm dialog -->
+  <div id="confirm-dialog">
+    <div id="confirm-box">
+      <div id="confirm-msg"></div>
+      <div id="confirm-btns">
+        <button id="confirm-ok"     onclick="_confirmOk()">✓ Confirm</button>
+        <button id="confirm-cancel" onclick="_confirmCancel()">✗ Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating tooltip -->
+  <div id="tooltip"></div>
+
+  <!-- Scripts in dependency order -->
+  <script src="core/pathfinder.js"></script>
+  <script src="core/economy.js"></script>
+  <script src="core/profile.js"></script>
+  <script src="entities/enemy.js"></script>
+  <script src="entities/projectile.js"></script>
+  <script src="entities/tower.js"></script>
+  <script src="entities/trap.js"></script>
+  <script src="entities/village_unit.js"></script>
+  <script src="entities/village.js"></script>
+  <script src="core/wave.js"></script>
+  <script src="core/characters.js"></script>
+  <script src="core/equipment.js"></script>
+  <script src="game.js"></script>
+
+</body>
+</html>
